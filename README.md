@@ -118,7 +118,7 @@ menu.init();
 ```
 ## API
 
-See [documentation](https://v2-3-0--numiko-drilldown.netlify.app/) for more detail on how to use the package.
+See [documentation](https://numiko.github.io/drilldown/) for more detail on how to use the package.
 
 ## Release notes
 
