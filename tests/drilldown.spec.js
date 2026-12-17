@@ -1,588 +1,515 @@
-import { Window } from 'happy-dom';
-import { expect, describe, it, vi, beforeEach, afterEach } from 'vitest';
-import { Drilldown } from '../lib/Drilldown';
+import { test, expect } from '@playwright/test';
 
-async function delay(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-// Read the HTML document content
-const htmlDocumentContent = `
-  <div id="menu" class="overflow-hidden bg-black text-white relative top-full left-0 w-full" data-js-menu-container data-js-menu-container-level="0" aria-hidden="false">
-    <ul class="flex flex-col" data-js-menu-list>
-      <li data-js-menu-item data-js-menu-item-level="0">
-        <a class="flex gap-4 w-full text-left items-center justify-between px-9 py-7 group" href="http://www.example.com" data-js-menu-link data-js-menu-link-level="0">
-          <span>Top level 1</span>
-        </a>
-      </li>
-      <li data-js-menu-item data-js-menu-item-level="0">
-        <button class="flex gap-4 w-full text-left items-center justify-between px-9 py-7 group" type="button" data-js-menu-link data-js-menu-link-level="0" data-js-menu-next aria-controls="menu_1">
-          <span>Top level 2</span>
-        </button>
-        <div id="menu_1" class="invisible absolute z-10 w-full top-0" data-js-menu-container data-js-menu-container-level="1">
-          <button class="flex gap-4 w-full text-left items-center justify-start px-9 py-7 group" data-js-menu-back>
-            <span>Go back</span>
-          </button>
-          <div>
-            <a class="flex w-full text-left items-center justify-between px-9 py-7 group" data-js-menu-parent href="http://www.example.com">Top level 2</a>
-          </div>
-          <ul class="flex flex-col" data-js-menu-list>
-            <li data-js-menu-item data-js-menu-item-level="1">
-              <a class="flex gap-4 w-full text-left items-center justify-between px-9 py-7 group" href="http://www.example.com" data-js-menu-link data-js-menu-link-level="1">
-                <span>Second level 1</span>
-              </a>
-            </li>
-            <li data-js-menu-item data-js-menu-item-level="1">
-              <button class="flex gap-4 w-full text-left items-center justify-between px-9 py-7 group" type="button" data-js-menu-link data-js-menu-link-level="1" data-js-menu-next aria-controls="menu_2">
-                <span>Second level 2</span>
-              </button>
-              <div id="menu_2" class="invisible absolute z-10 w-full top-0" data-js-menu-container data-js-menu-container-level="2">
-                <button class="flex gap-4 w-full text-left items-center justify-start px-9 py-7 group" data-js-menu-back>
-                  <span>Go back</span>
-                </button>
-                <div>
-                  <a class="flex w-full text-left items-center justify-between px-9 py-7 group" data-js-menu-parent href="http://www.example.com">Second level 2</a>
-                </div>
-                <ul class="flex flex-col" data-js-menu-list>
-                  <li data-js-menu-item data-js-menu-item-level="2">
-                    <a class="flex gap-4 w-full text-left items-center justify-between px-9 py-7 group" href="http://www.example.com" data-js-menu-link data-js-menu-link-level="2">
-                      <span>Third level 1</span>
-                    </a>
-                  </li>
-                </ul>
-              </div>
-            </li>
-            <li data-js-menu-item data-js-menu-item-level="1">
-              <a class="flex gap-4 w-full text-left items-center justify-between px-9 py-7 group" href="http://www.example.com" data-js-menu-link data-js-menu-link-level="1">
-                <span>Second level 3</span>
-              </a>
-            </li>
-          </ul>
-        </div>
-      </li>
-    </ul>
-  </div>
-`;
-
-// Initialise Happy DOM
-const window = new Window();
-const document = window.document;
-
-// Make window and document global
-global.window = window;
-global.document = document;
+const ROOT = 'menu';
+const levels = { menu: 0, menu_1: 1, menu_2: 2 };
+const markupVariants = [
+  { preset: 'no-menu-list', description: 'menus without data-js-menu-list use their first child ul' },
+  { preset: 'wrapped-menu-list', description: 'data-js-menu-list can be wrapped in another element' },
+  { preset: 'unmarked-root-list', description: 'a menu without data-js-menu-list doesn\'t use a submenu\'s list' },
+];
 
 /**
- * Make sure the document is in a clear state before each test
+ * Browser-side helper. Used with page.waitForFunction to obtain a JSHandle to the
+ * Drilldown instance once it's been attached to the menu.
+ * @returns {Drilldown | undefined} The Drilldown instance, or undefined if not yet attached.
  */
-beforeEach(() => {
-  document.body.innerHTML = '';
-  document.write(htmlDocumentContent);
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
-
-describe('Drilldown initialisation', () => {
-  let drilldown;
-  const DEFAULT_DURATION = 0.2;
-  const DEFAULT_EASE = 'power1.out';
-  const DEFAULT_STAGGER = 0;
-
-  it('should correctly initialize with default options', () => {
-    const menuElement = document.getElementById('menu');
-    drilldown = new Drilldown(menuElement);
-
-    expect(drilldown.options.backSelector).toBe('[data-js-menu-back]');
-    expect(drilldown.options.nextSelector).toBe('[data-js-menu-next]');
-    expect(drilldown.options.submenuSelector).toBe('[data-js-menu-container]');
-    expect(drilldown.options.itemSelector).toBe('[data-js-menu-item]');
-    expect(drilldown.options.childTweenOptions.outDuration).toBe(DEFAULT_DURATION);
-    expect(drilldown.options.childTweenOptions.inDuration).toBe(DEFAULT_DURATION);
-    expect(drilldown.options.childTweenOptions.outEase).toBe(DEFAULT_EASE);
-    expect(drilldown.options.childTweenOptions.inEase).toBe(DEFAULT_EASE);
-    expect(drilldown.options.childTweenOptions.inStagger).toBe(DEFAULT_STAGGER);
-    expect(drilldown.options.childTweenOptions.outStagger).toBe(DEFAULT_STAGGER);
-    expect(drilldown.options.parentTweenOptions.outDuration).toBe(DEFAULT_DURATION);
-    expect(drilldown.options.parentTweenOptions.inDuration).toBe(DEFAULT_DURATION);
-    expect(drilldown.options.parentTweenOptions.outEase).toBe(DEFAULT_EASE);
-    expect(drilldown.options.parentTweenOptions.inEase).toBe(DEFAULT_EASE);
-    expect(drilldown.options.parentTweenOptions.inStagger).toBe(DEFAULT_STAGGER);
-    expect(drilldown.options.parentTweenOptions.outStagger).toBe(DEFAULT_STAGGER);
-  });
-
-  it('should correctly initialize with custom selectors', () => {
-    const menuElement = document.getElementById('menu');
-    drilldown = new Drilldown(menuElement, {
-      backSelector: '[data-js-back-selector]',
-      nextSelector: '[data-js-next-selector]',
-      submenuSelector: '[data-js-submenu-selector]',
-      itemSelector: '[data-js-item-selector]',
-    });
-
-    expect(drilldown.options.backSelector).toBe('[data-js-back-selector]');
-    expect(drilldown.options.nextSelector).toBe('[data-js-next-selector]');
-    expect(drilldown.options.submenuSelector).toBe('[data-js-submenu-selector]');
-    expect(drilldown.options.itemSelector).toBe('[data-js-item-selector]');
-  });
-
-  it('should correctly initialize with custom childTweenOptions options', () => {
-    const menuElement = document.getElementById('menu');
-    const IN_DURATION = 0.5;
-    const OUT_DURATION = 0.5;
-    const IN_EASE = 'power2.in';
-    const OUT_EASE = 'power2.out';
-    const IN_STAGGER = 0.1;
-    const OUT_STAGGER = 0.1;
-
-    drilldown = new Drilldown(menuElement, {
-      childTweenOptions: {
-        inDuration: 0.5,
-        outDuration: 0.5,
-        inEase: 'power2.in',
-        outEase: 'power2.out',
-        inStagger: 0.1,
-        outStagger: 0.1,
-      },
-    });
-
-    expect(drilldown.options.childTweenOptions.outDuration).toBe(IN_DURATION);
-    expect(drilldown.options.childTweenOptions.inDuration).toBe(OUT_DURATION);
-    expect(drilldown.options.childTweenOptions.outEase).toBe(OUT_EASE);
-    expect(drilldown.options.childTweenOptions.inEase).toBe(IN_EASE);
-    expect(drilldown.options.childTweenOptions.inStagger).toBe(IN_STAGGER);
-    expect(drilldown.options.childTweenOptions.outStagger).toBe(OUT_STAGGER);
-  });
-
-  it('should correctly initialize with custom parentTweenOptions options', () => {
-    const menuElement = document.getElementById('menu');
-    const IN_DURATION = 0.5;
-    const OUT_DURATION = 0.5;
-    const IN_EASE = 'power2.in';
-    const OUT_EASE = 'power2.out';
-    const IN_STAGGER = 0.1;
-    const OUT_STAGGER = 0.1;
-
-    drilldown = new Drilldown(menuElement, {
-      parentTweenOptions: {
-        inDuration: 0.5,
-        outDuration: 0.5,
-        inEase: 'power2.in',
-        outEase: 'power2.out',
-        inStagger: 0.1,
-        outStagger: 0.1,
-      },
-    });
-
-    expect(drilldown.options.parentTweenOptions.outDuration).toBe(IN_DURATION);
-    expect(drilldown.options.parentTweenOptions.inDuration).toBe(OUT_DURATION);
-    expect(drilldown.options.parentTweenOptions.outEase).toBe(OUT_EASE);
-    expect(drilldown.options.parentTweenOptions.inEase).toBe(IN_EASE);
-    expect(drilldown.options.parentTweenOptions.inStagger).toBe(IN_STAGGER);
-    expect(drilldown.options.parentTweenOptions.outStagger).toBe(OUT_STAGGER);
-  });
-});
-
-describe('Interacting with the menu', () => {
-  it('should reveal a submenu when a link is clicked that has a submenu', async () => {
-    const menu = document.getElementById('menu');
-    const drilldown = new Drilldown(menu, {
-      childTweenOptions: {
-        inDuration: 0.01,
-        outDuration: 0.01,
-      },
-    });
-    drilldown.init();
-
-    const linkWithSubmenu = document.querySelector('[data-js-menu-next]');
-    const submenuWrapper = document.querySelector('[data-js-menu-container-level="1"]');
-    const submenuLinks = document.querySelectorAll('[data-js-menu-link-level="1"]');
-
-    linkWithSubmenu.click();
-
-    await delay(250);
-
-    expect(submenuWrapper.style.opacity).toBe('1');
-    expect(submenuWrapper.style.visibility).toBe('inherit');
-
-    submenuLinks.forEach((link) => {
-      expect(link.style.opacity).toBe('1');
-      expect(link.style.visibility).toBe('inherit');
-    });
-  });
-
-  it('should reveal a parent menu when a link is clicked that has a parent menu', async () => {
-    const menu = document.getElementById('menu');
-    const drilldown = new Drilldown(menu, {
-      childTweenOptions: {
-        inDuration: 0.01,
-        outDuration: 0.01,
-      },
-      parentTweenOptions: {
-        inDuration: 0.01,
-        outDuration: 0.01,
-      },
-    });
-    drilldown.init();
-
-    // Open the submenu.
-    const linkWithSubmenu = document.querySelector('[data-js-menu-next]');
-    linkWithSubmenu.click();
-
-    await delay(250);
-
-    // Go back up to the parent menu.
-    const backButton = document.querySelector('[data-js-menu-back]');
-    backButton.click();
-
-    await delay(250);
-
-    // All top-level links should be visible.
-    const topLevelLinks = document.querySelectorAll('[data-js-menu-link-level="0"]');
-    topLevelLinks.forEach((link) => {
-      expect(link.style.opacity).toBe('1');
-      expect(link.style.visibility).toBe('inherit');
-    });
-
-    // The submenu should be hidden.
-    const submenuWrapper = document.querySelector('[data-js-menu-container-level="1"]');
-    expect(submenuWrapper.style.opacity).toBe('0');
-    expect(submenuWrapper.style.visibility).toBe('hidden');
-
-    // The submenu links should be hidden.
-    const submenuLinks = document.querySelectorAll('[data-js-menu-link-level="1"]');
-    submenuLinks.forEach((link) => {
-      expect(link.style.opacity).toBe('0');
-      expect(link.style.visibility).toBe('hidden');
-    });
-  });
-
-  it('should add a `hidden` class to parent `li` items when showing a child menu', async () => {
-    const menu = document.getElementById('menu');
-    const drilldown = new Drilldown(menu, {
-      childTweenOptions: {
-        inDuration: 0.01,
-        outDuration: 0.01,
-      }
-    });
-    drilldown.init();
-
-    // Open the submenu.
-    const linkWithSubmenu = document.querySelector('[data-js-menu-next]');
-    linkWithSubmenu.click();
-
-    await delay(250);
-
-    // There are two parent menu items in the top-level menu. We want to make sure
-    // that the menu item that is not the currently-active item, has a class of `hidden`.
-    const nonActiveParentMenuItem = document.querySelector('[data-js-menu-item-level="0"]');
-    expect(nonActiveParentMenuItem.classList.contains('hidden')).toBe(true);
-  });
-
-  it('should remove inline styles on root menu and all children when reset', async () => {
-    const menu = document.getElementById('menu');
-    const drilldown = new Drilldown(menu, {
-      childTweenOptions: {
-        inDuration: 0.01,
-        outDuration: 0.01,
-      },
-    });
-    drilldown.init();
-
-    const elementsWithStyles = Array.from(menu.querySelectorAll('[style]'));
-    elementsWithStyles.push(menu);
-
-    const linkWithSubmenu = document.querySelector('[data-js-menu-next]');
-
-    linkWithSubmenu.click();
-    await delay(250);
-    drilldown.reset();
-
-    elementsWithStyles.forEach((element) => {
-      expect(element.getAttribute('style')).toBe(null);
-    });
-  });
-});
-
-describe('When callbacks are utilised', () => {
-  it('should call the onStart callback when a submenu is opened', async () => {
-    const onStartCallback = vi.fn();
-    const menu = document.getElementById('menu');
-    const submenuToBeRevealed = document.querySelector('[data-js-menu-container-level="1"]');
-    const topLevelMenu = document.querySelector('[data-js-menu-container-level="0"]');
-    const drilldown = new Drilldown(menu, {
-      childTweenOptions: {
-        inDuration: 0.01,
-        outDuration: 0.01,
-        onStart: onStartCallback
-      },
-    });
-    drilldown.init();
-
-    const linkWithSubmenu = document.querySelector('[data-js-menu-next]');
-    linkWithSubmenu.click();
-
-    await delay(250);
-
-    expect(onStartCallback).toHaveBeenCalled();
-    expect(onStartCallback).toHaveBeenCalledWith(topLevelMenu, submenuToBeRevealed);
-  });
-
-  it('should call the onComplete callback when a submenu has finished opening', async () => {
-    const onCompleteCallback = vi.fn();
-    const menu = document.getElementById('menu');
-    const submenuToBeRevealed = document.querySelector('[data-js-menu-container-level="1"]');
-    const topLevelMenu = document.querySelector('[data-js-menu-container-level="0"]');
-    const drilldown = new Drilldown(menu, {
-      childTweenOptions: {
-        inDuration: 0.01,
-        outDuration: 0.01,
-        onComplete: onCompleteCallback
-      },
-    });
-    drilldown.init();
-
-    const linkWithSubmenu = document.querySelector('[data-js-menu-next]');
-    linkWithSubmenu.click();
-
-    await delay(250);
-
-    expect(onCompleteCallback).toHaveBeenCalled();
-    expect(onCompleteCallback).toHaveBeenCalledWith(topLevelMenu, submenuToBeRevealed);
-  });
-
-  it('should call the onStart callback when going back up a level', async () => {
-    const onStartCallback = vi.fn();
-    const menu = document.getElementById('menu');
-    const submenuToBeRevealed = document.querySelector('[data-js-menu-container-level="1"]');
-    const topLevelMenu = document.querySelector('[data-js-menu-container-level="0"]');
-    const drilldown = new Drilldown(menu, {
-      childTweenOptions: {
-        inDuration: 0.01,
-        outDuration: 0.01,
-      },
-      parentTweenOptions: {
-        inDuration: 0.01,
-        outDuration: 0.01,
-        onStart: onStartCallback
-      }
-    });
-    drilldown.init();
-
-    // Open the submenu.
-    const linkWithSubmenu = document.querySelector('[data-js-menu-next]');
-    linkWithSubmenu.click();
-    await delay(250);
-
-    // Navigate back to top-level menu.
-    const backLink = document.querySelector('[data-js-menu-back]');
-    backLink.click();
-    await delay(250);
-
-    expect(onStartCallback).toHaveBeenCalled();
-    expect(onStartCallback).toHaveBeenCalledWith(submenuToBeRevealed, topLevelMenu);
-  });
-
-  it('should call the onComplete callback after going back up a level', async () => {
-    const onCompleteCallback = vi.fn();
-    const menu = document.getElementById('menu');
-    const submenuToBeRevealed = document.querySelector('[data-js-menu-container-level="1"]');
-    const topLevelMenu = document.querySelector('[data-js-menu-container-level="0"]');
-    const drilldown = new Drilldown(menu, {
-      childTweenOptions: {
-        inDuration: 0.01,
-        outDuration: 0.01,
-      },
-      parentTweenOptions: {
-        inDuration: 0.01,
-        outDuration: 0.01,
-        onComplete: onCompleteCallback
-      }
-    });
-    drilldown.init();
-
-    // Open the submenu.
-    const linkWithSubmenu = document.querySelector('[data-js-menu-next]');
-    linkWithSubmenu.click();
-    await delay(250);
-
-    // Navigate back to top-level menu.
-    const backLink = document.querySelector('[data-js-menu-back]');
-    backLink.click();
-    await delay(250);
-
-    expect(onCompleteCallback).toHaveBeenCalled();
-    expect(onCompleteCallback).toHaveBeenCalledWith(submenuToBeRevealed, topLevelMenu);
-  });
-
-  it('should call the onReset callback when the menu is reset', async () => {
-    const onReset = vi.fn();
-    const menu = document.getElementById('menu');
-    const drilldown = new Drilldown(menu, {
-      onReset
-    });
-    drilldown.init();
-
-    drilldown.reset();
-
-    await delay(250);
-    expect(onReset).toHaveBeenCalled();
-  });
-});
-
-describe('When the menu is resized', () => {
-  it('should maintain the correct height', async () => {
-    /**
-    * The height we expect the menu to be when a resize event occurs.
-    * @type {string}
-    */
-    const heightOfResizedMenu = '400px';
-
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(callback) {
-        callback(
-          [
-            {
-              target: {
-                offsetHeight: parseInt(heightOfResizedMenu),
-              },
-            },
-          ],
-          this
-        );
-      }
-
-      observe = vi.fn();
-      unobserve = vi.fn();
-      disconnect = vi.fn();
-    });
-
-    const menu = document.getElementById('menu');
-    const drilldown = new Drilldown(menu, {
-      childTweenOptions: {
-        inDuration: 0.01,
-        outDuration: 0.01,
-      },
-      parentTweenOptions: {
-        inDuration: 0.01,
-        outDuration: 0.01,
-      }
-    });
-    drilldown.init();
-
-    // Open the submenu.
-    const linkWithSubmenu = document.querySelector('[data-js-menu-next]');
-    linkWithSubmenu.click();
-
-    // Allow time for the menu to open.
-    await delay(250);
-
-    expect(menu.style.height).toBe(heightOfResizedMenu);
-  });
-});
-
-describe('When the back button is not the first element in a submenu', () => {
-  const fastTweens = {
-    childTweenOptions: { inDuration: 0.01, outDuration: 0.01 },
-    parentTweenOptions: { inDuration: 0.01, outDuration: 0.01 },
-  };
-
-  let ownBackButton;
-  let nestedBackButton;
-  let nestedParentLink;
-
-  beforeEach(() => {
-    // Move the level 1 back button after its list, so the nested level 2 menu's back button
-    // and parent link now come before it in the markup.
-    const submenu = document.getElementById('menu_1');
-    ownBackButton = submenu.querySelector(':scope > [data-js-menu-back]');
-    submenu.append(ownBackButton);
-
-    nestedBackButton = document.querySelector('#menu_2 [data-js-menu-back]');
-    nestedParentLink = document.querySelector('#menu_2 [data-js-menu-parent]');
-  });
-
-  it('should animate in the submenu\'s own back button and leave nested ones untouched', async () => {
-    const drilldown = new Drilldown(document.getElementById('menu'), fastTweens);
-    drilldown.init();
-
-    document.querySelector('[aria-controls="menu_1"]').click();
-    await delay(250);
-
-    expect(ownBackButton.style.opacity).toBe('1');
-    expect(ownBackButton.style.visibility).toBe('inherit');
-
-    // These belong to the level 2 menu, which has not been opened.
-    expect(nestedBackButton.getAttribute('style')).toBe(null);
-    expect(nestedParentLink.getAttribute('style')).toBe(null);
-  });
-
-  it('should animate out the submenu\'s own back button when going back', async () => {
-    const drilldown = new Drilldown(document.getElementById('menu'), fastTweens);
-    drilldown.init();
-
-    document.querySelector('[aria-controls="menu_1"]').click();
-    await delay(250);
-
-    ownBackButton.click();
-    await delay(250);
-
-    expect(ownBackButton.style.opacity).toBe('0');
-    expect(ownBackButton.style.visibility).toBe('hidden');
-    expect(nestedBackButton.getAttribute('style')).toBe(null);
-  });
-});
-
-describe('Finding each menu\'s list', () => {
-  const fastTweens = {
-    childTweenOptions: { inDuration: 0.01, outDuration: 0.01 },
-    parentTweenOptions: { inDuration: 0.01, outDuration: 0.01 },
-  };
-
-  const topLevelItem = () => document.querySelector('[data-js-menu-item-level="0"]');
-  const secondLevelItems = () => Array.from(document.querySelectorAll('[data-js-menu-item-level="1"]'));
-
-  async function openFirstSubmenu() {
-    const drilldown = new Drilldown(document.getElementById('menu'), fastTweens);
-    drilldown.init();
-
-    document.querySelector('[aria-controls="menu_1"]').click();
-    await delay(250);
+const getDrilldownInstance = () => document.getElementById('menu')?.drilldownInstance;
+
+/**
+ * Browser-side helper. Whether the root menu is the right height to show all of a menu.
+ * The root menu fits its own content when it has no fixed height, and submenus sit over it,
+ * so it has to match their height.
+ * @param {string} id - The menu id.
+ * @returns {boolean}
+ */
+const isMenuFullHeight = id => {
+  const root = document.getElementById('menu');
+  if (id === 'menu') {
+    return ['', 'auto'].includes(root.style.height);
   }
 
-  it('should fall back to the first child `ul` when `data-js-menu-list` is not used', async () => {
-    document.querySelectorAll('[data-js-menu-list]').forEach((list) => list.removeAttribute('data-js-menu-list'));
+  const menu = document.getElementById(id);
+  return root.offsetHeight === menu.scrollHeight && menu.offsetHeight === menu.scrollHeight;
+};
 
-    await openFirstSubmenu();
+/**
+ * Browser-side helper. Counts the elements in the menu that still have inline styles.
+ * @returns {number}
+ */
+const countInlineStyles = () => [...document.querySelectorAll('#menu, #menu *')].filter(el => el.style.length > 0).length;
 
-    expect(topLevelItem().classList.contains('hidden')).toBe(true);
-    secondLevelItems().forEach((item) => {
-      const link = item.querySelector('[data-js-menu-link]');
-      expect(link.style.opacity).toBe('1');
+/**
+ * Browser-side helper. Resolves after two animation frames.
+ */
+const waitForTwoFrames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+/**
+ * Loads the demo page with its default options and waits for the Drilldown to be attached.
+ * Used with test.beforeEach in suites that don't need an options preset.
+ * @param {{ page: import('@playwright/test').Page }} fixtures
+ */
+const loadDemoPage = async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(getDrilldownInstance);
+};
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} id - The menu id.
+ */
+const getMenu = (page, id) => page.locator(`#${id}`);
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} id - The submenu id.
+ */
+const getSubmenuButton = (page, id) => page.locator(`[aria-controls="${id}"]`);
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} id - The submenu id.
+ */
+const getBackButton = (page, id) => page.locator(`#${id} > [data-js-menu-back]`);
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} id - The submenu id.
+ */
+const getParentLink = (page, id) => page.locator(`#${id} > div > [data-js-menu-parent]`);
+
+/**
+ * The links in a menu's list, not including those in its submenus.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} id - The menu id.
+ */
+const getMenuLinks = (page, id) => page.locator(`[data-js-menu-link-level="${levels[id]}"]`);
+
+/**
+ * Waits for the menu to finish animating in, then checks all of its links are showing
+ * and the root menu is tall enough to show all of it.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} id - The menu id.
+ */
+const expectMenuShown = async (page, id) => {
+  const links = await getMenuLinks(page, id).all();
+  if (id !== ROOT) {
+    links.push(getBackButton(page, id), getParentLink(page, id));
+  }
+
+  for (const link of links) {
+    await expect(link).toBeVisible();
+    await expect(link).toHaveCSS('opacity', '1');
+  }
+  await expect.poll(() => page.evaluate(isMenuFullHeight, id)).toBe(true);
+};
+
+/**
+ * Waits for the menu's links to be hidden.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} id - The menu id.
+ */
+const expectMenuHidden = async (page, id) => {
+  for (const link of await getMenuLinks(page, id).all()) {
+    await expect(link).toBeHidden();
+  }
+};
+
+test.describe('Moving between levels', () => {
+  test.beforeEach(loadDemoPage);
+
+  test('submenu is shown when its button is clicked', async ({ page }) => {
+    // Act
+    await getSubmenuButton(page, 'menu_1').click();
+
+    // Assert
+    await expectMenuShown(page, 'menu_1');
+    await expectMenuHidden(page, ROOT);
+  });
+
+  test('parent menu is shown again when the back button is clicked', async ({ page }) => {
+    // Arrange
+    await getSubmenuButton(page, 'menu_1').click();
+    await expectMenuShown(page, 'menu_1');
+
+    // Act
+    await getBackButton(page, 'menu_1').click();
+
+    // Assert
+    await expectMenuShown(page, ROOT);
+    await expectMenuHidden(page, 'menu_1');
+  });
+
+  test('menu moves down two levels and back up again', async ({ page }) => {
+    // Act
+    await getSubmenuButton(page, 'menu_1').click();
+    await expectMenuShown(page, 'menu_1');
+    await getSubmenuButton(page, 'menu_2').click();
+
+    // Assert
+    await expectMenuShown(page, 'menu_2');
+    await expectMenuHidden(page, 'menu_1');
+
+    // Act
+    await getBackButton(page, 'menu_2').click();
+
+    // Assert
+    await expectMenuShown(page, 'menu_1');
+    await expectMenuHidden(page, 'menu_2');
+
+    // Act
+    await getBackButton(page, 'menu_1').click();
+
+    // Assert
+    await expectMenuShown(page, ROOT);
+    await expectMenuHidden(page, 'menu_1');
+  });
+
+  test('menu moves between levels with the keyboard', async ({ page }) => {
+    // Arrange
+    await getSubmenuButton(page, 'menu_1').focus();
+
+    // Act
+    await page.keyboard.press('Enter');
+
+    // Assert
+    await expectMenuShown(page, 'menu_1');
+
+    // Act
+    await getBackButton(page, 'menu_1').focus();
+    await page.keyboard.press('Space');
+
+    // Assert
+    await expectMenuShown(page, ROOT);
+  });
+
+  test('only the open menu\'s links can be reached with Tab', async ({ page }) => {
+    // Arrange
+    await getSubmenuButton(page, 'menu_1').click();
+    await expectMenuShown(page, 'menu_1');
+    await getParentLink(page, 'menu_1').focus();
+
+    // Act
+    const focusOrder = [];
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press('Tab');
+      focusOrder.push(await page.evaluate(() => document.getElementById('menu').contains(document.activeElement)
+        ? document.activeElement.textContent.trim()
+        : 'outside the menu'));
+    }
+
+    // Assert the hidden top level and the closed third level are skipped
+    expect(focusOrder).toEqual(['Second level 1', 'Second level 2 »', 'Second level 3', '« Go back', 'outside the menu']);
+  });
+
+  test('focus moves into the submenu when it\'s opened with the keyboard', async ({ page }) => {
+    // Arrange
+    await getSubmenuButton(page, 'menu_1').focus();
+
+    // Act
+    await page.keyboard.press('Enter');
+
+    // Assert
+    await expectMenuShown(page, 'menu_1');
+    await expect(page.locator('#menu_1 :focus')).toHaveCount(1);
+  });
+
+  test('focus returns to the submenu\'s button when going back with the keyboard', async ({ page }) => {
+    // Arrange
+    await getSubmenuButton(page, 'menu_1').click();
+    await expectMenuShown(page, 'menu_1');
+    await getBackButton(page, 'menu_1').focus();
+
+    // Act
+    await page.keyboard.press('Enter');
+
+    // Assert
+    await expectMenuShown(page, ROOT);
+    await expect(getSubmenuButton(page, 'menu_1')).toBeFocused();
+  });
+});
+
+test.describe('Menu height', () => {
+  test.beforeEach(loadDemoPage);
+
+  test('menu height follows the open submenu when its content changes size', async ({ page }) => {
+    // Arrange
+    const root = getMenu(page, ROOT);
+    await getSubmenuButton(page, 'menu_1').click();
+    await expectMenuShown(page, 'menu_1');
+    const heightBefore = await root.evaluate(el => el.offsetHeight);
+
+    // Act
+    await page.addStyleTag({ content: 'html { font-size: 24px; }' });
+
+    // Assert the menu grew to fit the bigger text, rather than cutting it off
+    await expect.poll(() => root.evaluate(el => el.offsetHeight)).toBeGreaterThan(heightBefore);
+    await expect.poll(() => page.evaluate(isMenuFullHeight, 'menu_1')).toBe(true);
+  });
+
+  test('menu fits its own content again after going back to the top level', async ({ page }) => {
+    // Arrange
+    const root = getMenu(page, ROOT);
+    await getSubmenuButton(page, 'menu_1').click();
+    await expectMenuShown(page, 'menu_1');
+    await getBackButton(page, 'menu_1').click();
+    await expectMenuShown(page, ROOT);
+    const heightBefore = await root.evaluate(el => el.offsetHeight);
+
+    // Act
+    await page.addStyleTag({ content: 'html { font-size: 24px; }' });
+    await page.evaluate(waitForTwoFrames);
+
+    // Assert the menu grew with its own content, and wasn't set to the closed submenu's height
+    expect(await root.evaluate(el => el.offsetHeight)).toBeGreaterThan(heightBefore);
+    expect(await root.evaluate(el => el.style.height)).toBe('auto');
+  });
+
+  test('menu height follows a submenu\'s content after going back up to it', async ({ page }) => {
+    // Arrange
+    await getSubmenuButton(page, 'menu_1').click();
+    await expectMenuShown(page, 'menu_1');
+    await getSubmenuButton(page, 'menu_2').click();
+    await expectMenuShown(page, 'menu_2');
+    await getBackButton(page, 'menu_2').click();
+    await expectMenuShown(page, 'menu_1');
+
+    // Act
+    await page.addStyleTag({ content: 'html { font-size: 24px; }' });
+
+    // Assert
+    await expect.poll(() => page.evaluate(isMenuFullHeight, 'menu_1')).toBe(true);
+  });
+});
+
+test.describe('Animation', () => {
+  test.beforeEach(async ({ page }) => {
+    // Slows each part of the transitions to 0.5s, so clicks can be made while they're running
+    await page.goto('/?test=slow');
+    await page.waitForFunction(getDrilldownInstance);
+  });
+
+  test('transitions last as long as the childTweenOptions and parentTweenOptions durations', async ({ page }) => {
+    // Act
+    const childStart = Date.now();
+    await getSubmenuButton(page, 'menu_1').click();
+    await expectMenuShown(page, 'menu_1');
+
+    // Assert the transition took around 1.5s rather than the default 0.6s
+    expect(Date.now() - childStart).toBeGreaterThan(1200);
+
+    // Act
+    const parentStart = Date.now();
+    await getBackButton(page, 'menu_1').click();
+    await expectMenuShown(page, ROOT);
+
+    // Assert the transition took around 1.5s rather than the default 0.6s
+    expect(Date.now() - parentStart).toBeGreaterThan(1200);
+  });
+
+  test('clicks in the menu are ignored until the transition has finished', async ({ page }) => {
+    // Arrange
+    await getSubmenuButton(page, 'menu_1').click();
+    await expectMenuShown(page, 'menu_1');
+    await getBackButton(page, 'menu_1').click();
+    await expect(getBackButton(page, 'menu_1')).not.toHaveCSS('opacity', '1');
+
+    // Act
+    await getSubmenuButton(page, 'menu_2').click({ force: true });
+
+    // Assert the menu finished going back up, and didn't also go down to the third level
+    await expectMenuShown(page, ROOT);
+    await expectMenuHidden(page, 'menu_2');
+  });
+
+  test('reset() part way through a transition leaves the menu at the top level', async ({ page }) => {
+    // Arrange
+    const drilldownInstance = await page.waitForFunction(getDrilldownInstance);
+    await getSubmenuButton(page, 'menu_1').click();
+    await expect(getSubmenuButton(page, 'menu_1')).not.toHaveCSS('opacity', '1');
+
+    // Act
+    await drilldownInstance.evaluate(drilldown => drilldown.reset());
+    // Waits for the rest of the 1.5s transition to have played, if it wasn't stopped
+    await page.waitForTimeout(1500);
+
+    // Assert
+    await expectMenuShown(page, ROOT);
+    await expectMenuHidden(page, 'menu_1');
+  });
+});
+
+test.describe('Callbacks', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/?test=callbacks');
+    await page.waitForFunction(getDrilldownInstance);
+  });
+
+  test('callbacks are called in order with the current and target menus', async ({ page }) => {
+    // Arrange
+    const drilldownInstance = await page.waitForFunction(getDrilldownInstance);
+
+    // Act
+    await getSubmenuButton(page, 'menu_1').click();
+    await expectMenuShown(page, 'menu_1');
+    await getBackButton(page, 'menu_1').click();
+    await expectMenuShown(page, ROOT);
+    await drilldownInstance.evaluate(drilldown => drilldown.reset());
+
+    // Assert each callback was called once, with the ids of the menu moved from and to
+    await expect(getMenu(page, ROOT)).toHaveAttribute(
+      'data-callbacks',
+      'childStart:menu>menu_1 childComplete:menu>menu_1 parentStart:menu_1>menu parentComplete:menu_1>menu reset'
+    );
+  });
+
+  test('callbacks are only called once when a submenu button is double-clicked', async ({ page }) => {
+    // Act
+    await getSubmenuButton(page, 'menu_1').dblclick();
+
+    // Assert
+    await expectMenuShown(page, 'menu_1');
+    await expect(getMenu(page, ROOT)).toHaveAttribute('data-callbacks', 'childStart:menu>menu_1 childComplete:menu>menu_1');
+  });
+});
+
+test.describe('reset()', () => {
+  test.beforeEach(loadDemoPage);
+
+  test('reset() puts the menu back to the top level', async ({ page }) => {
+    // Arrange
+    const drilldownInstance = await page.waitForFunction(getDrilldownInstance);
+    await getSubmenuButton(page, 'menu_1').click();
+    await expectMenuShown(page, 'menu_1');
+    await getSubmenuButton(page, 'menu_2').click();
+    await expectMenuShown(page, 'menu_2');
+
+    // Act
+    await drilldownInstance.evaluate(drilldown => drilldown.reset());
+
+    // Assert
+    await expectMenuShown(page, ROOT);
+    await expectMenuHidden(page, 'menu_1');
+    await expectMenuHidden(page, 'menu_2');
+    expect(await page.evaluate(countInlineStyles)).toBe(0);
+  });
+
+  test('menu still moves between levels after reset()', async ({ page }) => {
+    // Arrange
+    const drilldownInstance = await page.waitForFunction(getDrilldownInstance);
+    await getSubmenuButton(page, 'menu_1').click();
+    await expectMenuShown(page, 'menu_1');
+    await drilldownInstance.evaluate(drilldown => drilldown.reset());
+
+    // Act
+    await getSubmenuButton(page, 'menu_1').click();
+
+    // Assert
+    await expectMenuShown(page, 'menu_1');
+  });
+
+  test('closed submenu no longer sets the menu height after reset()', async ({ page }) => {
+    // Arrange
+    const root = getMenu(page, ROOT);
+    const drilldownInstance = await page.waitForFunction(getDrilldownInstance);
+    await getSubmenuButton(page, 'menu_1').click();
+    await expectMenuShown(page, 'menu_1');
+    await drilldownInstance.evaluate(drilldown => drilldown.reset());
+    const heightBefore = await root.evaluate(el => el.offsetHeight);
+
+    // Act
+    await page.addStyleTag({ content: 'html { font-size: 24px; }' });
+    await page.evaluate(waitForTwoFrames);
+
+    // Assert the menu grew with its own content, and wasn't set to the closed submenu's height
+    expect(await root.evaluate(el => el.offsetHeight)).toBeGreaterThan(heightBefore);
+    expect(await root.evaluate(el => el.style.height)).toBe('');
+  });
+});
+
+test.describe('destroy()', () => {
+  test('menu is reset and stops responding after destroy() is called', async ({ page }) => {
+    // Arrange
+    await page.goto('/');
+    const drilldownInstance = await page.waitForFunction(getDrilldownInstance);
+    await getSubmenuButton(page, 'menu_1').click();
+    await expectMenuShown(page, 'menu_1');
+
+    // Act
+    await drilldownInstance.evaluate(drilldown => drilldown.destroy());
+
+    // Assert
+    await expectMenuShown(page, ROOT);
+    await expectMenuHidden(page, 'menu_1');
+
+    // Act
+    await getSubmenuButton(page, 'menu_1').click();
+    // Waits for the default 0.6s transition to have played, if one was started
+    await page.waitForTimeout(600);
+
+    // Assert clicking the button no longer opens the submenu
+    await expectMenuShown(page, ROOT);
+    await expectMenuHidden(page, 'menu_1');
+  });
+});
+
+test.describe('Markup', () => {
+  markupVariants.forEach(({ preset, description }) => {
+    test(description, async ({ page }) => {
+      // Arrange
+      await page.goto(`/?test=${preset}`);
+      await page.waitForFunction(getDrilldownInstance);
+
+      // Act
+      await getSubmenuButton(page, 'menu_1').click();
+
+      // Assert
+      await expectMenuShown(page, 'menu_1');
+      await expectMenuHidden(page, ROOT);
+
+      // Act
+      await getBackButton(page, 'menu_1').click();
+
+      // Assert
+      await expectMenuShown(page, ROOT);
+      await expectMenuHidden(page, 'menu_1');
     });
   });
 
-  it('should find a `data-js-menu-list` that is not a direct child of the menu', async () => {
-    const menu = document.getElementById('menu');
-    const wrapper = document.createElement('div');
-    wrapper.append(menu.querySelector(':scope > [data-js-menu-list]'));
-    menu.append(wrapper);
+  test('opening a menu leaves the back button and parent link of the submenus inside it alone', async ({ page }) => {
+    // Arrange
+    await loadDemoPage({ page });
 
-    await openFirstSubmenu();
+    // Act
+    await getSubmenuButton(page, 'menu_1').click();
 
-    expect(topLevelItem().classList.contains('hidden')).toBe(true);
+    // Assert menu_1's back button comes after menu_2's in the markup, but only menu_1's was animated
+    await expectMenuShown(page, 'menu_1');
+    await expect(getBackButton(page, 'menu_2')).not.toHaveAttribute('style');
+    await expect(getParentLink(page, 'menu_2')).not.toHaveAttribute('style');
   });
+});
 
-  it('should not use a nested submenu\'s list when the menu\'s own list has no `data-js-menu-list`', async () => {
-    document.querySelector('#menu > [data-js-menu-list]').removeAttribute('data-js-menu-list');
+test.describe('Options', () => {
+  test('menu moves between levels straight away when the durations are 0', async ({ page }) => {
+    // Arrange
+    await page.goto('/?test=no-animation');
+    await page.waitForFunction(getDrilldownInstance);
 
-    await openFirstSubmenu();
+    // Act
+    await getSubmenuButton(page, 'menu_1').click();
+    await page.evaluate(waitForTwoFrames);
 
-    expect(topLevelItem().classList.contains('hidden')).toBe(true);
-    secondLevelItems().forEach((item) => {
-      expect(item.classList.contains('hidden')).toBe(false);
-    });
+    // Assert the transition finished within two frames, rather than taking the default 0.6s
+    expect(await page.evaluate(isMenuFullHeight, 'menu_1')).toBe(true);
+    await expectMenuShown(page, 'menu_1');
+
+    // Act
+    await getBackButton(page, 'menu_1').click();
+    await page.evaluate(waitForTwoFrames);
+
+    // Assert
+    expect(await page.evaluate(isMenuFullHeight, ROOT)).toBe(true);
+    await expectMenuShown(page, ROOT);
+    await expectMenuHidden(page, 'menu_1');
   });
 });

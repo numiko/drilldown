@@ -65,6 +65,7 @@ class Drilldown {
   private readonly options: ResolvedDrilldownOptions;
   private activeMenuItem: HTMLElement | null = null;
   private menuResizeObserver: ResizeObserver | null = null;
+  private animation: gsap.core.Timeline | null = null;
   private isAnimating = false;
 
   /**
@@ -87,25 +88,25 @@ class Drilldown {
       itemSelector: options.itemSelector || '[data-js-menu-item]',
       onReset: options.onReset || null,
       childTweenOptions: {
-        outDuration: childTweenOptions?.outDuration || DEFAULT_DURATION,
+        outDuration: childTweenOptions?.outDuration ?? DEFAULT_DURATION,
         outEase: childTweenOptions?.outEase || DEFAULT_EASE,
-        outStagger: childTweenOptions?.outStagger || 0,
-        inDuration: childTweenOptions?.inDuration || DEFAULT_DURATION,
+        outStagger: childTweenOptions?.outStagger ?? 0,
+        inDuration: childTweenOptions?.inDuration ?? DEFAULT_DURATION,
         inEase: childTweenOptions?.inEase || DEFAULT_EASE,
-        inStagger: childTweenOptions?.inStagger || 0,
-        heightDuration: childTweenOptions?.heightDuration || DEFAULT_DURATION,
+        inStagger: childTweenOptions?.inStagger ?? 0,
+        heightDuration: childTweenOptions?.heightDuration ?? DEFAULT_DURATION,
         heightEase: childTweenOptions?.heightEase || DEFAULT_EASE,
         onStart: childTweenOptions?.onStart || null,
         onComplete: childTweenOptions?.onComplete || null,
       },
       parentTweenOptions: {
-        outDuration: parentTweenOptions?.outDuration || DEFAULT_DURATION,
+        outDuration: parentTweenOptions?.outDuration ?? DEFAULT_DURATION,
         outEase: parentTweenOptions?.outEase || DEFAULT_EASE,
-        outStagger: parentTweenOptions?.outStagger || 0,
-        inDuration: parentTweenOptions?.inDuration || DEFAULT_DURATION,
+        outStagger: parentTweenOptions?.outStagger ?? 0,
+        inDuration: parentTweenOptions?.inDuration ?? DEFAULT_DURATION,
         inEase: parentTweenOptions?.inEase || DEFAULT_EASE,
-        inStagger: parentTweenOptions?.inStagger || 0,
-        heightDuration: parentTweenOptions?.heightDuration || DEFAULT_DURATION,
+        inStagger: parentTweenOptions?.inStagger ?? 0,
+        heightDuration: parentTweenOptions?.heightDuration ?? DEFAULT_DURATION,
         heightEase: parentTweenOptions?.heightEase || DEFAULT_EASE,
         onStart: parentTweenOptions?.onStart || null,
         onComplete: parentTweenOptions?.onComplete || null,
@@ -164,12 +165,30 @@ class Drilldown {
     const targetMenu = this.getTargetMenu(target, isNextButton);
     if (!targetMenu) return;
 
-    const animation = isNextButton
-      ? this.createAnimation(currentMenu, targetMenu, true)
-      : this.createAnimation(currentMenu, targetMenu, false);
+    const animation = this.createAnimation(currentMenu, targetMenu, isNextButton);
 
+    // The button is hidden by the transition, so focus has to move into the menu being shown
+    if (document.activeElement === target) {
+      animation.call(this.moveFocus, [currentMenu, targetMenu, isNextButton]);
+    }
+
+    this.animation = animation;
+    this.isAnimating = true;
     animation.play();
   };
+
+  /**
+   * Moves focus to the first link or button in a submenu that's been opened, or back to the
+   * button that opened a submenu that's been closed.
+   */
+  private moveFocus(currentMenu: HTMLElement, targetMenu: HTMLElement, isChild: boolean): void {
+    const elementToFocus = isChild
+      ? this.findOwnMenuElement(targetMenu, 'a[href], button')
+      : Array.from(currentMenu.closest(this.options.itemSelector)?.querySelectorAll<HTMLElement>(this.options.nextSelector) ?? [])
+        .find((button) => button.closest(this.options.submenuSelector) === targetMenu);
+
+    elementToFocus?.focus();
+  }
 
   /**
    * Determines the target menu based on the element that triggered the event.
@@ -194,7 +213,7 @@ class Drilldown {
   /**
    * Creates the animation for transitioning between menus.
    * This function initializes a GSAP tween for either showing a child menu (next) or a parent menu (back),
-   * depending on the direction of navigation. It also sets up onStart and onComplete callbacks for the animation.
+   * depending on the direction of navigation. It also calls the onStart callbacks and sets up the onComplete callbacks.
    *
    * @param currentMenu - The currently active menu that is being transitioned from.
    * @param targetMenu - The target menu that is being transitioned to.
@@ -204,13 +223,13 @@ class Drilldown {
   private createAnimation(currentMenu: HTMLElement, targetMenu: HTMLElement, isChild: boolean): gsap.core.Timeline {
     const tween = isChild ? this.onShowChildTween(currentMenu, targetMenu) : this.onShowParentTween(currentMenu, targetMenu);
     this.setupTweenCallbacks(tween, currentMenu, targetMenu, isChild);
-    tween.pause();
     return tween;
   }
 
   /**
-   * Sets up GSAP tween callbacks for menu animations. This method configures onStart and onComplete callbacks
-   * for the tween animation based on whether it's an animation for showing a child menu or a parent menu.
+   * Sets up the callbacks for menu animations. This method calls the onStart callbacks straight away, and
+   * sets the onComplete callbacks to be called when the animation finishes, based on whether it's an animation
+   * for showing a child menu or a parent menu.
    * It integrates both custom callback functions provided via options and internal logic defined in the class.
    *
    * @param tween - The GSAP tween instance that controls the menu animation.
@@ -223,10 +242,9 @@ class Drilldown {
     const onShowStart = isChild ? this.onShowChildStart : this.onShowParentStart;
     const onShowComplete = isChild ? this.onShowChildComplete : this.onShowParentComplete;
 
-    tween.eventCallback('onStart', () => {
-      tweenOptions.onStart?.(currentMenu, targetMenu);
-      onShowStart(currentMenu, targetMenu);
-    });
+    // Called here rather than with GSAP's onStart, which isn't called for zero-length animations
+    tweenOptions.onStart?.(currentMenu, targetMenu);
+    onShowStart(currentMenu, targetMenu);
 
     tween.eventCallback('onComplete', () => {
       tweenOptions.onComplete?.(currentMenu, targetMenu);
@@ -304,7 +322,6 @@ class Drilldown {
   private onShowChildStart(currentMenu: HTMLElement, targetMenu: HTMLElement): void {
     currentMenu.scrollTop = 0;
     targetMenu.scrollTop = 0;
-    this.isAnimating = true;
   }
 
   /**
@@ -337,8 +354,6 @@ class Drilldown {
    * The callback that is fired when the menu navigates up a level.
    */
   private onShowParentStart(_currentMenu: HTMLElement, targetMenu: HTMLElement): void {
-    this.isAnimating = true;
-
     const targetMenuItems = this.getMenuListItems(targetMenu);
     targetMenuItems.forEach((targetMenuItem) => {
       targetMenuItem.classList.remove('hidden');
@@ -376,7 +391,7 @@ class Drilldown {
     const submenuHeight = targetMenu.offsetHeight;
     const currentMenuItems = this.getElementsToHideForMenuTransition(currentMenu);
     const submenuItems = this.getElementsToHideForMenuTransition(targetMenu);
-    const tl = gsap.timeline();
+    const tl = gsap.timeline({ paused: true });
 
     tl.to(currentMenuItems, {
       autoAlpha: 0,
@@ -420,7 +435,7 @@ class Drilldown {
     const parentMenuItems = this.getElementsToHideForMenuTransition(targetMenu);
     const currentMenuItems = this.getElementsToHideForMenuTransition(currentMenu);
 
-    const tl = gsap.timeline();
+    const tl = gsap.timeline({ paused: true });
 
     tl.to(currentMenuItems, {
       x: 20,
@@ -486,10 +501,10 @@ class Drilldown {
    * @param element - The element to measure.
    */
   private getNaturalHeight(element: HTMLElement): number {
-    const cachedHeight = element.offsetHeight;
+    const { height } = element.style;
     element.style.height = 'auto';
     const naturalHeight = element.offsetHeight;
-    element.style.height = `${cachedHeight}px`;
+    element.style.height = height;
 
     return naturalHeight;
   }
@@ -510,6 +525,7 @@ class Drilldown {
    * This is useful for cleaning up and preparing the menu for another interaction.
    */
   public reset(): void {
+    this.animation?.kill();
     this.isAnimating = false;
 
     if (typeof this.options.onReset === 'function') {
