@@ -21,12 +21,6 @@ export default defineConfig({
       include: ['src/**', 'lib/**']
     }
   },
-  test: {
-    environment: 'happy-dom',
-    coverage: {
-      include: ['lib/']
-    }
-  },
   build: {
     lib: {
       entry: path.resolve(import.meta.dirname, 'lib/Drilldown.ts'),
