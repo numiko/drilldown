@@ -65,6 +65,7 @@ class Drilldown {
   private readonly options: ResolvedDrilldownOptions;
   private activeMenuItem: HTMLElement | null = null;
   private menuResizeObserver: ResizeObserver | null = null;
+  private animation: gsap.core.Timeline | null = null;
   private isAnimating = false;
 
   /**
@@ -171,6 +172,7 @@ class Drilldown {
       animation.call(this.moveFocus, [currentMenu, targetMenu, isNextButton]);
     }
 
+    this.animation = animation;
     this.isAnimating = true;
     animation.play();
   };
@@ -524,6 +526,7 @@ class Drilldown {
    * This is useful for cleaning up and preparing the menu for another interaction.
    */
   public reset(): void {
+    this.animation?.kill();
     this.isAnimating = false;
 
     if (typeof this.options.onReset === 'function') {
