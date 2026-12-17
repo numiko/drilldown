@@ -164,12 +164,28 @@ class Drilldown {
     const targetMenu = this.getTargetMenu(target, isNextButton);
     if (!targetMenu) return;
 
-    const animation = isNextButton
-      ? this.createAnimation(currentMenu, targetMenu, true)
-      : this.createAnimation(currentMenu, targetMenu, false);
+    const animation = this.createAnimation(currentMenu, targetMenu, isNextButton);
+
+    // The button is hidden by the transition, so focus has to move into the menu being shown
+    if (document.activeElement === target) {
+      animation.call(this.moveFocus, [currentMenu, targetMenu, isNextButton]);
+    }
 
     animation.play();
   };
+
+  /**
+   * Moves focus to the first link or button in a submenu that's been opened, or back to the
+   * button that opened a submenu that's been closed.
+   */
+  private moveFocus(currentMenu: HTMLElement, targetMenu: HTMLElement, isChild: boolean): void {
+    const elementToFocus = isChild
+      ? this.findOwnMenuElement(targetMenu, 'a[href], button')
+      : Array.from(currentMenu.closest(this.options.itemSelector)?.querySelectorAll<HTMLElement>(this.options.nextSelector) ?? [])
+        .find((button) => button.closest(this.options.submenuSelector) === targetMenu);
+
+    elementToFocus?.focus();
+  }
 
   /**
    * Determines the target menu based on the element that triggered the event.
