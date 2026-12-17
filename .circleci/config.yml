@@ -8,28 +8,21 @@ workflows:
 
 jobs:
   build-and-test:
-    machine:
-      image: ubuntu-2404:2026.05.1
+    docker:
+      - image: mcr.microsoft.com/playwright:v1.65.2-noble
     resource_class: medium
 
     steps:
       - checkout
       - run:
-          name: Build frontend
-          command: |
-            # Source CircleCI's instance of nvm
-            source /opt/circleci/.nvm/nvm.sh
-
-            nvm install
-            nvm use
-            npm clean-install
-            npm run build
+          name: Install dependencies
+          command: npm clean-install
       - run:
-          name: Run JavaScript tests
-          command: |
-            nvm use
-            npm run test:ci
+          name: Run Playwright tests
+          command: npm test
       - store_test_results:
           path: reports/
       - store_artifacts:
           path: reports/
+      - store_artifacts:
+          path: playwright-report/
