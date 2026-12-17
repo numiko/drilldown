@@ -171,6 +171,7 @@ class Drilldown {
       animation.call(this.moveFocus, [currentMenu, targetMenu, isNextButton]);
     }
 
+    this.isAnimating = true;
     animation.play();
   };
 
@@ -320,7 +321,6 @@ class Drilldown {
   private onShowChildStart(currentMenu: HTMLElement, targetMenu: HTMLElement): void {
     currentMenu.scrollTop = 0;
     targetMenu.scrollTop = 0;
-    this.isAnimating = true;
   }
 
   /**
@@ -353,8 +353,6 @@ class Drilldown {
    * The callback that is fired when the menu navigates up a level.
    */
   private onShowParentStart(_currentMenu: HTMLElement, targetMenu: HTMLElement): void {
-    this.isAnimating = true;
-
     const targetMenuItems = this.getMenuListItems(targetMenu);
     targetMenuItems.forEach((targetMenuItem) => {
       targetMenuItem.classList.remove('hidden');
