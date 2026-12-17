@@ -502,10 +502,10 @@ class Drilldown {
    * @param element - The element to measure.
    */
   private getNaturalHeight(element: HTMLElement): number {
-    const cachedHeight = element.offsetHeight;
+    const { height } = element.style;
     element.style.height = 'auto';
     const naturalHeight = element.offsetHeight;
-    element.style.height = `${cachedHeight}px`;
+    element.style.height = height;
 
     return naturalHeight;
   }
