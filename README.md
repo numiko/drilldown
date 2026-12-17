@@ -9,6 +9,7 @@ The Drilldown Package provides an easy-to-use solution for creating animated, hi
 - [Installation](#installation)
 - [Usage](#usage)
 - [API](#api)
+- [Tests](#tests)
 - [Release Notes](#release-notes)
 
 ## Features
@@ -119,6 +120,24 @@ menu.init();
 ## API
 
 See [documentation](https://numiko.github.io/drilldown/) for more detail on how to use the package.
+
+## Tests
+
+End-to-end tests run via [Playwright](https://playwright.dev) against the Vite dev server (started automatically).
+
+```shell
+npm test            # run the suite headless
+npm run test:ui     # open Playwright's UI runner
+npm run test:report # open the last HTML report
+```
+
+To watch the tests run in a browser, or step through one with the Playwright Inspector:
+
+```shell
+npx playwright test --headed --workers=1      # run the suite in a visible browser, one test at a time
+npx playwright test -g "Menu height" --headed # only run tests whose name matches
+npx playwright test -g "Menu height" --debug  # step through tests with the Playwright Inspector
+```
 
 ## Release notes
 
